@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TicketFlow Demo</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">🎫 TicketFlow <span class="brand-sub">Demo Console</span></div>
+  <div class="topbar-right">
+    <label class="base-url">
+      API
+      <input id="baseUrlInput" type="text" value="http://localhost:8080">
+    </label>
+    <div id="userBadge" class="user-badge hidden">
+      <span id="userInfo"></span>
+      <button id="logoutBtn" class="btn btn-ghost">로그아웃</button>
+    </div>
+  </div>
+</header>
+
+<nav id="nav" class="nav hidden">
+  <button class="nav-btn active" data-view="view-list">공연 목록</button>
+  <button class="nav-btn" data-view="view-my">내 예매</button>
+  <button class="nav-btn" data-view="view-demo">동시성 데모</button>
+</nav>
+
+<main>
+
+  <!-- 로그인 / 회원가입 -->
+  <section id="view-auth" class="view">
+    <div class="auth-card">
+      <div class="auth-tabs">
+        <button class="auth-tab active" data-tab="login">로그인</button>
+        <button class="auth-tab" data-tab="signup">회원가입</button>
+      </div>
+
+      <form id="loginForm" class="auth-form">
+        <input name="email" type="email" placeholder="이메일" required>
+        <input name="password" type="password" placeholder="비밀번호" required>
+        <button type="submit" class="btn btn-primary">로그인</button>
+      </form>
+
+      <form id="signupForm" class="auth-form hidden">
+        <input name="email" type="email" placeholder="이메일" required>
+        <input name="password" type="password" placeholder="비밀번호 (8자 이상)" required>
+        <input name="nickname" type="text" placeholder="닉네임 (2~20자)" required>
+        <button type="submit" class="btn btn-primary">회원가입</button>
+      </form>
+
+      <div class="quick-login">
+        <p>시드 계정으로 바로 시작</p>
+        <button class="btn btn-outline" data-quick="user">테스트 유저로 로그인</button>
+        <button class="btn btn-outline" data-quick="admin">관리자로 로그인</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 공연 목록 -->
+  <section id="view-list" class="view hidden">
+    <div class="view-header">
+      <h2>공연 목록</h2>
+      <button id="newPerformanceBtn" class="btn btn-primary hidden">+ 공연 등록</button>
+      <button id="refreshListBtn" class="btn btn-ghost">새로고침</button>
+    </div>
+    <div id="performanceCards" class="card-grid"></div>
+  </section>
+
+  <!-- 공연 등록 모달 (관리자) -->
+  <div id="createModal" class="modal hidden">
+    <div class="modal-box">
+      <h3>공연 등록</h3>
+      <form id="createPerformanceForm">
+        <input name="name" placeholder="공연명" required>
+        <input name="venue" placeholder="장소" required>
+        <textarea name="description" placeholder="설명"></textarea>
+        <label class="field-label">공연 일시
+          <input name="performDate" type="datetime-local" required>
+        </label>
+        <div class="seat-gen">
+          <p class="field-label">좌석 일괄 생성 (등급별 매수 · 가격)</p>
+          <div class="seat-gen-row"><span>R석</span><input name="rCount" type="number" min="0" value="10"><input name="rPrice" type="number" min="0" value="150000"></div>
+          <div class="seat-gen-row"><span>S석</span><input name="sCount" type="number" min="0" value="10"><input name="sPrice" type="number" min="0" value="100000"></div>
+          <div class="seat-gen-row"><span>A석</span><input name="aCount" type="number" min="0" value="10"><input name="aPrice" type="number" min="0" value="70000"></div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="cancelCreateBtn" class="btn btn-ghost">취소</button>
+          <button type="submit" class="btn btn-primary">등록</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 공연 상세 + 좌석맵 -->
+  <section id="view-detail" class="view hidden">
+    <button id="backToListBtn" class="btn btn-ghost">← 목록으로</button>
+    <div id="performanceInfo" class="performance-info"></div>
+
+    <div id="queuePanel" class="panel queue-panel">
+      <div class="panel-row">
+        <div>
+          <strong>대기열 상태</strong>
+          <span id="queueStatusText">대기열에 들어가지 않았습니다.</span>
+        </div>
+        <button id="enterQueueBtn" class="btn btn-primary">예매하기 (대기열 입장)</button>
+        <button id="leaveQueueBtn" class="btn btn-ghost hidden">대기열 나가기</button>
+      </div>
+      <div id="queueProgress" class="progress-bar hidden"><div class="progress-fill"></div></div>
+    </div>
+
+    <div id="holdPanel" class="panel hold-panel hidden">
+      <div class="panel-row">
+        <div>
+          <strong id="holdSeatLabel"></strong>
+          <span>남은 시간 <span id="holdCountdown">5:00</span></span>
+        </div>
+        <button id="reserveBtn" class="btn btn-primary">예매 확정</button>
+        <button id="releaseHoldBtn" class="btn btn-ghost">선택 취소</button>
+      </div>
+    </div>
+
+    <div id="paymentPanel" class="panel payment-panel hidden">
+      <div class="panel-row">
+        <div>
+          <strong>결제 확인 중...</strong>
+          <span id="paymentStatusText">Mock PG로부터 결과를 기다리는 중입니다 (보통 2~5초).</span>
+        </div>
+      </div>
+      <div class="progress-bar"><div class="progress-fill payment-fill"></div></div>
+    </div>
+
+    <p id="seatLockedHint" class="seat-locked-hint">"예매하기"를 눌러 대기열을 통과해야 좌석을 확인하고 선택할 수 있습니다.</p>
+
+    <div id="seatSection" class="hidden">
+      <div class="seat-legend">
+        <span><i class="dot dot-available"></i> 선택 가능</span>
+        <span><i class="dot dot-holding"></i> 다른 사람이 선택 중</span>
+        <span><i class="dot dot-reserved"></i> 예매 완료</span>
+        <span><i class="dot dot-mine"></i> 내가 선택 중</span>
+      </div>
+      <div id="seatGrid" class="seat-grid"></div>
+    </div>
+  </section>
+
+  <!-- 내 예매 -->
+  <section id="view-my" class="view hidden">
+    <div class="view-header">
+      <h2>내 예매 내역</h2>
+      <button id="refreshMyBtn" class="btn btn-ghost">새로고침</button>
+    </div>
+    <div id="myReservations" class="card-grid"></div>
+  </section>
+
+  <!-- 동시성 데모 -->
+  <section id="view-demo" class="view hidden">
+    <div class="view-header">
+      <h2>동시성 데모 — 같은 좌석에 N명이 동시에 달려들면?</h2>
+    </div>
+    <p class="demo-desc">
+      가상 유저 N명을 만들어 대기열을 통과시킨 뒤, <strong>같은 좌석</strong>에 정확히 같은 순간 hold 요청을 동시에 보낸다.
+      Seat Hold(Redis Lua 원자 연산)가 1명만 통과시키는 걸 실시간으로 확인할 수 있다.
+    </p>
+    <div class="demo-controls">
+      <label>공연 <select id="demoPerformanceSelect"></select></label>
+      <label>좌석 <select id="demoSeatSelect"></select></label>
+      <label>동시 유저 수 <input id="demoUserCount" type="number" min="2" max="30" value="8"></label>
+      <label class="checkbox-label"><input id="demoAutoReserve" type="checkbox" checked> 성공한 유저로 자동 예매까지 진행</label>
+      <button id="runDemoBtn" class="btn btn-primary">동시 요청 발사 🚀</button>
+    </div>
+    <div id="demoSummary" class="demo-summary hidden"></div>
+    <div id="demoResults" class="demo-results"></div>
+  </section>
+
+</main>
+
+<footer class="log-panel">
+  <div class="log-header" id="logToggle">호출 로그 <span id="logToggleArrow">▲</span></div>
+  <div id="logBody" class="log-body"></div>
+</footer>
+
+<div id="toastContainer" class="toast-container"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

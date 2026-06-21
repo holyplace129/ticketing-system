@@ -1,0 +1,29 @@
+### Gradle ###
+.gradle/
+build/
+bin/
+!gradle/wrapper/gradle-wrapper.jar
+
+### IntelliJ IDEA ###
+.idea/
+*.iws
+*.iml
+*.ipr
+out/
+
+### VS Code ###
+.vscode/
+
+### macOS ###
+.DS_Store
+
+### Spring Boot ###
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+
+### Environment ###
+application-local.yml
+.env
+
+### Docs ###
+docs/

@@ -1,0 +1,32 @@
+spring:
+  data:
+    redis:
+      host: localhost
+      port: 6379
+  datasource:
+    url: jdbc:h2:mem:testdb;MODE=MySQL;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: create-drop
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: false
+
+jwt:
+  secret: test-secret-key-for-testing-purposes-only-32chars
+  access-token-expiry: 3600000
+  refresh-token-expiry: 604800000
+
+payment:
+  mock:
+    success-rate: 0.9
+    delay-min-seconds: 2
+    delay-max-seconds: 5
+  timeout-minutes: 10
+  webhook:
+    secret: test-webhook-secret
