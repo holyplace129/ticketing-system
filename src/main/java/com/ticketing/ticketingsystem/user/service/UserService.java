@@ -14,6 +14,7 @@ import com.ticketing.ticketingsystem.user.repository.UserRepository;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -39,11 +40,13 @@ public class UserService {
                 request.getNickname()
         );
         // existsByEmail() 체크와 save() 사이에 동시에 같은 이메일로 가입하는 race가 있으면
-        // DB의 UNIQUE 제약(email)이 막아주는데, 그대로 두면 DataIntegrityViolationException이
-        // GlobalExceptionHandler의 catch-all로 빠져서 500으로 응답한다 — 깔끔한 409로 변환한다.
+        // DB가 막아주는데, 14단계 스케일아웃 테스트에서 실제로 재현해보니 MySQL/InnoDB가
+        // 단순 UNIQUE 제약 위반(DataIntegrityViolationException)이 아니라 두 트랜잭션이
+        // 같은 unique index를 동시에 잡으려다 데드락(ConcurrencyFailureException 계열,
+        // 예: CannotAcquireLockException)을 던지는 경우도 있었다 — 둘 다 깔끔한 409로 변환한다.
         try {
             return UserResponse.from(userRepository.save(user));
-        } catch (DataIntegrityViolationException e) {
+        } catch (DataIntegrityViolationException | ConcurrencyFailureException e) {
             throw new CustomException(ErrorCode.EMAIL_ALREADY_EXISTS);
         }
     }
