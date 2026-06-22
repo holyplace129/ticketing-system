@@ -8,6 +8,13 @@ spring:
     username: ${DB_USERNAME:ticketing}
     password: ${DB_PASSWORD:ticketing}
     driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      # 기본값(10)이 단일 인스턴스에서 병목이었음(docs/12-docker-compose.md 13.3번,
+      # 500 VU 기준 reserve p95 1.82s). 14단계 스케일아웃 테스트와 같이 20으로 올린다 —
+      # 인스턴스 2대 기준 총 가용 커넥션 40개, MySQL 8 기본 max_connections(151)에 여유 있음.
+      # docs/14-scale-out.md 10번 항목 결정 5 — 스케일아웃 효과와 분리해서 보지 않기로
+      # 했으므로, 이번 측정은 "스케일아웃+풀 튜닝 합산 효과"로 해석해야 한다.
+      maximum-pool-size: 20
   jpa:
     hibernate:
       # Flyway 없는 데모 환경 한정 타협 — 진짜 운영(prod 프로필)은 validate만 쓴다.

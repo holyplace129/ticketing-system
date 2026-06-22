@@ -11,7 +11,12 @@ services:
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      # -h localhost는 유닉스 소켓으로 붙는데, MySQL 공식 이미지가 첫 초기화 시 띄우는
+      # "임시 서버"(초기화 스크립트 실행용, TCP는 안 열림)도 소켓으로는 응답해서 healthy로
+      # 잘못 판정될 수 있다 — 14단계 테스트에서 볼륨을 지우고 재기동할 때 실제로 이 창에서
+      # app1/app2가 "Connection refused"로 죽는 걸 재현했다. 127.0.0.1(TCP)로 바꾸면 임시
+      # 서버는 TCP를 안 열기 때문에 진짜 서버가 뜬 뒤에만 healthy가 된다.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -29,10 +34,13 @@ services:
       timeout: 3s
       retries: 10
 
-  app:
+  # 14단계 스케일아웃 테스트 — app을 app1/app2 두 인스턴스로 분리하고 앞에 lb(nginx)를 둔다.
+  # 둘은 완전히 동일한 설정(같은 이미지, 같은 환경변수, 같은 MySQL/Redis)을 본다 — 이게
+  # "무상태로 만들어두면 인스턴스를 그냥 늘릴 수 있다"는 주장의 핵심이다 (docs/14-scale-out.md).
+  app1:
     build: .
     ports:
-      - "8080:8080"
+      - "8091:8080"   # 평소엔 lb(8080)를 거치지만, app1을 직접 타겟해야 하는 테스트용으로 남겨둠
     environment:
       SPRING_PROFILES_ACTIVE: docker
       DB_URL: jdbc:mysql://mysql:3306/ticketing_db
@@ -42,6 +50,13 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET}
       QUEUE_MAX_ACTIVE_USERS: ${QUEUE_MAX_ACTIVE_USERS:-100}
+      # 14단계 스케줄러 중복 실행 테스트용 (기본값은 application.yml과 동일해서 평소엔 무영향)
+      PAYMENT_MOCK_DELAY_MIN_SECONDS: ${PAYMENT_MOCK_DELAY_MIN_SECONDS:-2}
+      PAYMENT_MOCK_DELAY_MAX_SECONDS: ${PAYMENT_MOCK_DELAY_MAX_SECONDS:-5}
+      PAYMENT_TIMEOUT_MINUTES: ${PAYMENT_TIMEOUT_MINUTES:-10}
+      # 14단계 JVM 프로파일링용 (기본값은 빈 문자열이라 평소엔 무영향) — JAVA_TOOL_OPTIONS는
+      # JVM이 시작할 때 자동으로 읽는 표준 환경변수라 별도 ENTRYPOINT 변경 없이 주입 가능
+      JAVA_TOOL_OPTIONS: ${APP1_JFR_OPTS:-}
     depends_on:
       mysql:
         condition: service_healthy
@@ -53,6 +68,55 @@ services:
       timeout: 5s
       retries: 10
       start_period: 30s
+
+  app2:
+    build: .
+    ports:
+      - "8092:8080"   # app2를 직접 타겟해야 하는 테스트용
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DB_URL: jdbc:mysql://mysql:3306/ticketing_db
+      DB_USERNAME: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+      REDIS_HOST: redis
+      JWT_SECRET: ${JWT_SECRET}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET}
+      QUEUE_MAX_ACTIVE_USERS: ${QUEUE_MAX_ACTIVE_USERS:-100}
+      # 14단계 스케줄러 중복 실행 테스트용 (기본값은 application.yml과 동일해서 평소엔 무영향)
+      PAYMENT_MOCK_DELAY_MIN_SECONDS: ${PAYMENT_MOCK_DELAY_MIN_SECONDS:-2}
+      PAYMENT_MOCK_DELAY_MAX_SECONDS: ${PAYMENT_MOCK_DELAY_MAX_SECONDS:-5}
+      PAYMENT_TIMEOUT_MINUTES: ${PAYMENT_TIMEOUT_MINUTES:-10}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      # 14단계 테스트로 실제 발견: app1/app2가 완전히 동시에 빈 스키마에 떨어지면
+      # ddl-auto: update가 둘 다 같은 이름의 FK 제약을 만들려다 "Duplicate foreign key
+      # constraint name"으로 죽는다 (Hibernate 스키마 마이그레이션은 동시 실행을 가정하지
+      # 않음). app1이 먼저 스키마를 다 만들고 healthy해진 뒤에 app2를 띄우면, app2의
+      # ddl-auto: update는 "이미 일치하는 스키마"를 보고 아무 DDL도 실행하지 않아 안전하다.
+      # 실제 운영이라면 스키마 마이그레이션을 앱 기동과 분리(Flyway 등)하는 게 정석이다.
+      app1:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/api/performances"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  lb:
+    image: nginx:alpine
+    ports:
+      - "8080:80"   # 기존 app의 host 포트(8080)를 그대로 이어받음 — k6/프론트엔드/기존 문서가 안 깨짐
+    volumes:
+      - ./nginx/lb.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      app1:
+        condition: service_healthy
+      app2:
+        condition: service_healthy
 
   adminer:
     image: adminer
@@ -68,7 +132,7 @@ services:
     volumes:
       - ./frontend:/usr/share/nginx/html:ro
     depends_on:
-      - app
+      - lb
 
 volumes:
   mysql_data:
